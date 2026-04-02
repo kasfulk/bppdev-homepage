@@ -1,0 +1,367 @@
+// ============================================================
+// prisma/schema.prisma
+// Balikpapan.dev — Community Portal
+// Stack: Bun + Hono + Prisma + PostgreSQL
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum Role {
+  MEMBER
+  WRITER
+  EVENT_ORGANIZER
+  ADMIN
+}
+
+enum EventType {
+  WORKSHOP
+  MEETUP
+  HACKATHON
+}
+
+enum EventStatus {
+  UPCOMING
+  PAST
+  CANCELLED
+}
+
+enum ProposalStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+// ============================================================
+// USER
+// ============================================================
+
+model User {
+  id        String  @id @default(cuid())
+  name      String
+  email     String  @unique
+  password  String
+  role      Role    @default(MEMBER)
+  bio       String? @db.Text
+  avatarUrl String?
+
+  posts           Post[]
+  comments        Comment[]
+  bookmarks       Bookmark[]
+  events          EventAttendee[]
+  organizedEvents Event[]         @relation("EventOrganizer")
+  eventProposals  EventProposal[]
+  showcases       Showcase[]
+  showcaseLikes   ShowcaseLike[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@map("users")
+}
+
+// ============================================================
+// CATEGORY
+// ============================================================
+
+model Category {
+  id   String @id @default(cuid())
+  name String
+  slug String @unique
+
+  posts  Post[]
+  events Event[]
+
+  @@index([slug])
+  @@map("categories")
+}
+
+// ============================================================
+// TAG
+// ============================================================
+
+model Tag {
+  id   String @id @default(cuid())
+  slug String @unique
+  name String
+
+  postTags     PostTag[]
+  showcaseTags ShowcaseTag[]
+
+  @@index([slug])
+  @@map("tags")
+}
+
+// ============================================================
+// POST
+// ============================================================
+
+model Post {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  title           String
+  excerpt         String   @db.VarChar(300)
+  content         String   @db.Text
+  coverImageUrl   String?
+  readTimeMinutes Int?
+  isFeatured      Boolean  @default(false)
+  publishedAt     DateTime @default(now())
+
+  author     User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorId   String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  categoryId String
+
+  tags      PostTag[]
+  comments  Comment[]
+  bookmarks Bookmark[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([authorId])
+  @@index([categoryId])
+  @@index([slug])
+  @@index([isFeatured])
+  @@index([publishedAt(sort: Desc)])
+  @@map("posts")
+}
+
+// ============================================================
+// POST TAG
+// ============================================================
+
+model PostTag {
+  post   Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId String
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tagId  String
+
+  @@id([postId, tagId])
+  @@map("post_tags")
+}
+
+// ============================================================
+// COMMENT
+// ============================================================
+
+model Comment {
+  id      String @id @default(cuid())
+  content String @db.VarChar(1000)
+
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorId String
+  post     Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId   String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([postId])
+  @@index([authorId])
+  @@map("comments")
+}
+
+// ============================================================
+// BOOKMARK
+// ============================================================
+
+model Bookmark {
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+  post   Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId String
+
+  createdAt DateTime @default(now())
+
+  @@id([userId, postId])
+  @@map("bookmarks")
+}
+
+// ============================================================
+// EVENT
+// ============================================================
+
+model Event {
+  id            String      @id @default(cuid())
+  slug          String      @unique
+  title         String
+  excerpt       String      @db.VarChar(300)
+  description   String      @db.Text
+  coverImageUrl String?
+  type          EventType
+  status        EventStatus @default(UPCOMING)
+  eventDate     DateTime
+  endDate       DateTime?
+  location      String
+  maxAttendees  Int?
+  isFeatured    Boolean     @default(false)
+
+  organizer   User      @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Restrict)
+  organizerId String
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  categoryId  String?
+
+  attendees EventAttendee[]
+  proposals EventProposal[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizerId])
+  @@index([categoryId])
+  @@index([slug])
+  @@index([type])
+  @@index([status])
+  @@index([isFeatured])
+  @@index([eventDate(sort: Asc)])
+  @@map("events")
+}
+
+// ============================================================
+// EVENT ATTENDEE
+// ============================================================
+
+model EventAttendee {
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId  String
+  event   Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  eventId String
+
+  status   String   @default("REGISTERED")
+  joinedAt DateTime @default(now())
+
+  @@id([userId, eventId])
+  @@index([eventId])
+  @@map("event_attendees")
+}
+
+// ============================================================
+// EVENT PROPOSAL
+// ============================================================
+
+model EventProposal {
+  id                String         @id @default(cuid())
+  title             String
+  description       String         @db.Text
+  type              EventType
+  preferredDate     DateTime?
+  preferredLocation String?
+  status            ProposalStatus @default(PENDING_REVIEW)
+  adminNote         String?        @db.Text
+
+  proposer   User    @relation(fields: [proposerId], references: [id], onDelete: Cascade)
+  proposerId String
+  event      Event?  @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  eventId    String?
+
+  submittedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([proposerId])
+  @@index([status])
+  @@map("event_proposals")
+}
+
+// ============================================================
+// SHOWCASE
+// ============================================================
+
+model Showcase {
+  id            String  @id @default(cuid())
+  title         String
+  description   String  @db.Text
+  projectUrl    String
+  repoUrl       String?
+  coverImageUrl String?
+
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorId String
+
+  likes ShowcaseLike[]
+  tags  ShowcaseTag[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([authorId])
+  @@map("showcases")
+}
+
+// ============================================================
+// SHOWCASE LIKE
+// ============================================================
+
+model ShowcaseLike {
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  showcase   Showcase @relation(fields: [showcaseId], references: [id], onDelete: Cascade)
+  showcaseId String
+
+  createdAt DateTime @default(now())
+
+  @@id([userId, showcaseId])
+  @@map("showcase_likes")
+}
+
+// ============================================================
+// SHOWCASE TAG
+// ============================================================
+
+model ShowcaseTag {
+  showcase   Showcase @relation(fields: [showcaseId], references: [id], onDelete: Cascade)
+  showcaseId String
+  tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tagId      String
+
+  @@id([showcaseId, tagId])
+  @@map("showcase_tags")
+}
+
+// ============================================================
+// NEWSLETTER SUBSCRIBER
+// ============================================================
+
+model NewsletterSubscriber {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  subscribedAt DateTime @default(now())
+  isActive     Boolean  @default(true)
+
+  @@index([email])
+  @@index([isActive])
+  @@map("newsletter_subscribers")
+}
+
+// ============================================================
+// TEAM MEMBER
+// ============================================================
+
+model TeamMember {
+  id        String  @id @default(cuid())
+  name      String
+  role      String
+  bio       String  @db.Text
+  avatarUrl String?
+  order     Int     @default(0)
+  isActive  Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([order])
+  @@index([isActive])
+  @@map("team_members")
+}
